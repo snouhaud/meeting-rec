@@ -80,7 +80,8 @@ def cmd_start(a: argparse.Namespace) -> int:
             notify.send("Réunion non transcrite", f"{msg} Audio conservé dans {session}")
         raise
     if out is None:
-        state.write(state="error", pid=None, error="Aucune parole détectée.")
+        # Pas une panne : on revient au repos ; la notification et le terminal préviennent.
+        state.write(state="idle", pid=None, stage=None, error="Aucune parole détectée.")
         say(f"Fichiers conservés dans {session}")
         if a.notify:
             notify.send("Aucune parole détectée",
