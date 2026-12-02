@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MEETING_REC_MODELS_DIR: ${{ github.workspace }}/../meeting-rec-models
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Tests unitaires
+        run: |
+          uv sync
+          uv run pytest -q
+      - name: Installation comme outil
+        run: |
+          uv tool install .
+          meeting-rec --version
+          meeting-rec config
+          meeting-rec status --json
+      - name: Cache des modèles
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../meeting-rec-models
+          key: models-v1
+          enableCrossOsArchive: true
+      - name: Transcription d'un vrai fichier
+        run: uv run pytest -q -m models

@@ -1,0 +1,37 @@
+[project]
+name = "meeting-rec"
+version = "0.1.0"
+description = "Enregistre une réunion (micro + son de l'ordinateur) et la transcrit en local, intervenants séparés, en note Markdown."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Stéphane NOUHAUD", email = "snouhaud@gmail.com" }]
+requires-python = ">=3.11"
+dependencies = [
+    "sherpa-onnx>=1.12",
+    "numpy",
+    "platformdirs>=4",
+    "psutil>=5.9",
+    "soundfile>=0.12",
+    "soxr>=0.3",
+    # Capture micro et son système sous Windows (WASAPI loopback) et micro sous macOS.
+    # Sous Linux, l'enregistrement passe par parecord (PipeWire / PulseAudio).
+    "soundcard>=0.4.4; sys_platform != 'linux'",
+]
+
+[project.scripts]
+meeting-rec = "meeting_rec.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/snouhaud/meeting-rec"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["models: télécharge les modèles (≈ 200 Mo) et transcrit un vrai fichier"]
+addopts = "-m 'not models'"
