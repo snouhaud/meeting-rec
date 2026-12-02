@@ -40,7 +40,9 @@ def record_device(get_device, writer: AlignedWriter, stop: threading.Event, erro
         _com_init()
         device = get_device()
         resampler = soxr.ResampleStream(DEVICE_RATE, SR, 1, dtype="float32")
-        with device.recorder(samplerate=DEVICE_RATE, blocksize=DEVICE_RATE // 50) as rec:
+        # macOS refuse un blocksize au-delà de la plage du périphérique (souvent 480) : on garde son défaut.
+        blocksize = DEVICE_RATE // 50 if sys.platform == "win32" else None
+        with device.recorder(samplerate=DEVICE_RATE, blocksize=blocksize) as rec:
             while not stop.is_set():
                 data = rec.record(numframes=None)  # ce qui est disponible, éventuellement rien
                 if data is None or len(data) == 0:
@@ -119,7 +121,9 @@ class MacCapture(_SoundcardCapture):
             self._thread(self._silence, writer)
             return
         log = open(self.session / "audiotee.log", "wb")
-        self.tee = subprocess.Popen([tool, "--sample-rate", str(SR)], stdout=subprocess.PIPE, stderr=log)
+        # Nouvelle session : Ctrl+C dans le terminal ne tue pas audiotee, c'est stop() qui l'arrête.
+        self.tee = subprocess.Popen([tool, "--sample-rate", str(SR)], stdout=subprocess.PIPE, stderr=log,
+                                    start_new_session=True)
         self._thread(self._read_tee, writer)
 
     def _silence(self, writer: AlignedWriter) -> None:
