@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from meeting_rec import __version__, capture, config, models, pipeline, state
+from meeting_rec import __version__, capture, config, models, notify, pipeline, state
 from meeting_rec.config import CONFIG_DIR, DATA_DIR, SESSIONS_DIR, STATE_DIR
 from meeting_rec.log import fmt_dur, say
 
@@ -76,13 +76,20 @@ def cmd_start(a: argparse.Namespace) -> int:
         msg = "Interrompu." if isinstance(e, KeyboardInterrupt) else str(e) or type(e).__name__
         state.write(state="error", pid=None, error=msg)
         say(f"Fichiers conservés dans {session}")
+        if a.notify:
+            notify.send("Réunion non transcrite", f"{msg} Audio conservé dans {session}")
         raise
     if out is None:
         state.write(state="error", pid=None, error="Aucune parole détectée.")
         say(f"Fichiers conservés dans {session}")
+        if a.notify:
+            notify.send("Aucune parole détectée",
+                        "Vérifier le micro et la sortie audio de l'application (meeting-rec doctor).")
         return 1
     state.write(state="idle", pid=None, stage=None, progress=100, last_note=str(out), error=None)
     shutil.rmtree(session, ignore_errors=True)
+    if a.notify:
+        notify.send("Compte rendu prêt", name, open_path=out)
     return 0
 
 
@@ -216,6 +223,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("start", help="enregistrer ; Ctrl+C ou « meeting-rec stop » pour arrêter et transcrire")
     sp.add_argument("name", nargs="*", help="nom de la réunion")
+    sp.add_argument("--notify", action="store_true",
+                    help="notification de bureau à la fin (bouton « Ouvrir » la note)")
     tuning(sp)
     sp.set_defaults(func=cmd_start)
 
