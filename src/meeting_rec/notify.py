@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -10,8 +11,19 @@ from pathlib import Path
 
 def _open(path: Path) -> None:
     opener = {"darwin": "open", "win32": None}.get(sys.platform, "xdg-open")
-    if opener and shutil.which(opener):
-        subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not opener or not shutil.which(opener):
+        return
+    cmd = [opener, str(path)]
+    # Lancé comme service systemd (bouton de la barre Omarchy : systemd-run
+    # --unit=meeting-rec), meeting-rec s'arrête juste après ce clic, et systemd
+    # arrête avec lui tous les processus du service : xdg-open n'aurait pas le
+    # temps d'ouvrir la note. On l'ouvre donc dans son propre service, en
+    # attendant que systemd-run l'ait créé.
+    if sys.platform.startswith("linux") and os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):
+        subprocess.run(["systemd-run", "--user", "--collect", "--quiet", *cmd],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        return
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def send(title: str, body: str, open_path: Path | None = None) -> None:
