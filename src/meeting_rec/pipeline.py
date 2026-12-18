@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from meeting_rec import audio_io, models, note, review, state, transcribe
+from meeting_rec import audio_io, models, note, recordings, review, state, transcribe
 from meeting_rec.audio_io import SR
 from meeting_rec.config import Settings, corrections_file, glossary_file
 from meeting_rec.log import fmt_dur, say
@@ -46,9 +46,10 @@ class Reporter:
 
 def run(mic: np.ndarray | None, system: np.ndarray, name: str, started: dt.datetime,
         s: Settings, audio_src: Path | None = None, stereo_out: np.ndarray | None = None,
-        track: bool = False) -> Path | None:
+        track: bool = False, note_path: Path | None = None) -> Path | None:
     """Transcrit et écrit la note. `audio_src` : fichier à joindre tel quel ;
-    `stereo_out` : audio à enregistrer dans le coffre (enregistrement d'une session)."""
+    `stereo_out` : audio à enregistrer dans le coffre (enregistrement d'une session) ;
+    `note_path` : note à remplacer (retranscription), l'ancienne passe en <note>.ancien.md."""
     models.ensure(s)
     duration = max(len(system), len(mic) if mic is not None else 0) / SR
     recognizer, engine = transcribe.make_recognizer(s)
@@ -100,12 +101,27 @@ def run(mic: np.ndarray | None, system: np.ndarray, name: str, started: dt.datet
             audio_link = str(audio_file)
 
     s.notes_path.mkdir(parents=True, exist_ok=True)
-    out = _unique(s.notes_path / f"{slug}.md")
+    if note_path is not None:
+        out = note_path
+        replace_note(out)
+    else:
+        out = _unique(s.notes_path / f"{slug}.md")
     out.write_text(note.render(name, started, duration, engine, turns_out, audio_link), encoding="utf-8")
     if s.review:
         relire(out, s, rep.stage("review", end, 99))
     say(f"✓ Note : {out}")
     return out
+
+
+def replace_note(note: Path) -> None:
+    """Met la note et sa transcription brute de côté avant d'écrire la nouvelle version
+    (une seule génération gardée : <note>.ancien.md, <note>.ancien.brut.md)."""
+    old = recordings.old_path(note)
+    for src, dst in ((note, old), (review.raw_path(note), review.raw_path(old))):
+        if src.exists():
+            src.replace(dst)
+        else:
+            dst.unlink(missing_ok=True)  # pas de brut d'une génération plus ancienne
 
 
 def relire(out: Path, s: Settings, progress=None) -> bool:
@@ -119,16 +135,18 @@ def relire(out: Path, s: Settings, progress=None) -> bool:
         return False
 
 
-def run_file(path: Path, name: str | None, s: Settings, track: bool = False) -> Path | None:
+def run_file(path: Path, name: str | None, s: Settings, track: bool = False,
+             started: dt.datetime | None = None, note_path: Path | None = None) -> Path | None:
     """Fichier existant : stéréo = micro à gauche, participants à droite ; mono = tout le monde."""
     audio = audio_io.load(path)
     duration = len(audio) / SR
-    started = dt.datetime.fromtimestamp(path.stat().st_mtime) - dt.timedelta(seconds=duration)
+    if started is None:
+        started = dt.datetime.fromtimestamp(path.stat().st_mtime) - dt.timedelta(seconds=duration)
     if audio.shape[1] >= 2:
         mic, system = np.ascontiguousarray(audio[:, 0]), np.ascontiguousarray(audio[:, -1])
     else:
         mic, system = None, np.ascontiguousarray(audio[:, 0])
-    return run(mic, system, name or path.stem, started, s, audio_src=path, track=track)
+    return run(mic, system, name or path.stem, started, s, audio_src=path, track=track, note_path=note_path)
 
 
 def run_session(session: Path, name: str, started: dt.datetime, s: Settings,

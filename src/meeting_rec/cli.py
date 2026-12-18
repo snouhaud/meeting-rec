@@ -1,4 +1,5 @@
-"""Ligne de commande : meeting-rec start | stop | process | review | status | setup | doctor | config."""
+"""Ligne de commande : meeting-rec start | stop | process | retranscribe | list | review | status | setup |
+doctor | config."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from meeting_rec import __version__, capture, config, models, notify, pipeline, state
+from meeting_rec import __version__, capture, config, models, notify, pipeline, recordings, state
 from meeting_rec.config import CONFIG_DIR, DATA_DIR, SESSIONS_DIR, STATE_DIR
 from meeting_rec.log import fmt_dur, say
 
@@ -123,6 +124,57 @@ def cmd_process(a: argparse.Namespace) -> int:
         sys.exit(f"Fichier introuvable : {f}")
     s = config.load(_overrides(a))
     return 0 if pipeline.run_file(f, a.name, s) else 1
+
+
+def _interrupt(*_) -> None:
+    raise KeyboardInterrupt
+
+
+def cmd_retranscribe(a: argparse.Namespace) -> int:
+    """Refait la transcription d'un enregistrement du coffre ; sa note est remplacée, l'ancienne
+    version gardée dans <note>.ancien.md. Suivi dans state.json comme un enregistrement."""
+    f = Path(a.file).expanduser()
+    if not f.is_file():
+        sys.exit(f"Fichier introuvable : {f}")
+    if busy := state.busy():
+        sys.exit(f"Déjà en cours ({busy['state']}) : attendre la fin.")
+    s = config.load(_overrides(a))
+    note = recordings.notes_by_audio(s).get(f.resolve())
+    title, started = recordings.note_meta(note) if note else (None, None)
+    name = title or f.stem
+    signal.signal(signal.SIGTERM, _interrupt)  # systemctl stop : état « error » plutôt qu'orphelin
+    state.write(state="transcribing", pid=os.getpid(), name=name, started_at=None, session=None,
+                stage="load", progress=0, error=None, warnings=[])
+    say(f"Retranscription de « {name} »" + (f" (remplace {note.name})" if note else ""))
+    try:
+        out = pipeline.run_file(f, name, s, track=True, started=started, note_path=note)
+    except BaseException as e:
+        msg = "Interrompu." if isinstance(e, KeyboardInterrupt) else str(e) or type(e).__name__
+        state.write(state="error", pid=None, error=msg)
+        if a.notify:
+            notify.send("Retranscription échouée", f"{name} : {msg}")
+        raise
+    if out is None:
+        state.write(state="idle", pid=None, stage=None, error="Aucune parole détectée.")
+        if a.notify:
+            notify.send("Aucune parole détectée", name)
+        return 1
+    state.write(state="idle", pid=None, stage=None, progress=100, last_note=str(out), error=None)
+    if a.notify:
+        notify.send("Transcription refaite", name, open_path=out)
+    return 0
+
+
+def cmd_list(a: argparse.Namespace) -> int:
+    items = recordings.listing(config.load(), a.limit)
+    if a.json:
+        print(json.dumps(items, ensure_ascii=False))
+        return 0
+    for r in items:
+        dur = fmt_dur(r["duration"]) if r["duration"] is not None else "?"
+        print(f"{r['started_at'].replace('T', ' ')}  {dur:>14}  {r['name']}\n    {r['audio']}"
+              + (f"\n    {r['note']}" if r["note"] else "\n    (pas de note)"))
+    return 0
 
 
 def cmd_review(a: argparse.Namespace) -> int:
@@ -264,6 +316,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name", nargs="?", help="nom de la réunion (défaut : nom du fichier)")
     tuning(sp)
     sp.set_defaults(func=cmd_process)
+
+    sp = sub.add_parser("retranscribe", help="refaire la transcription d'un enregistrement (remplace sa note, "
+                                             "garde l'ancienne en .ancien.md)")
+    sp.add_argument("file")
+    sp.add_argument("--notify", action="store_true", help="notification de bureau à la fin")
+    tuning(sp)
+    sp.set_defaults(func=cmd_retranscribe)
+
+    sp = sub.add_parser("list", help="derniers enregistrements du coffre et leurs notes")
+    sp.add_argument("--json", action="store_true")
+    sp.add_argument("--limit", "-n", type=int, default=8)
+    sp.set_defaults(func=cmd_list)
 
     sp = sub.add_parser("review", help="relire une note avec le LLM local (corrige le jargon)")
     sp.add_argument("note")

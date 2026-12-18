@@ -95,3 +95,37 @@ def test_cli_parser():
     cli = importlib.import_module("meeting_rec.cli")
     a = cli.build_parser().parse_args(["start", "Point", "projet", "-l", "en", "-n", "3"])
     assert a.name == ["Point", "projet"] and a.language == "en" and a.speakers == 3
+
+
+def test_recordings_listing_and_note_replacement(dirs, monkeypatch):
+    import datetime as dt
+    from meeting_rec import config, pipeline, recordings, review
+    monkeypatch.setenv("MEETING_REC_VAULT", str(dirs / "coffre"))
+    s = config.load()
+    s.audio_path.mkdir(parents=True)
+    s.notes_path.mkdir(parents=True)
+    wav = s.audio_path / "2026-12-18_10-03-40.wav"
+    sf.write(str(wav), np.zeros((16000 * 3, 2), dtype=np.float32), 16000)
+    (s.audio_path / "orphelin.flac").write_bytes(b"")  # illisible : durée inconnue, pas de plantage
+    note = s.notes_path / "Point-projet.md"
+    note.write_text('---\ndate: 2026-12-18\ntime: "10:03"\n'
+                    'audio: "[[attachments/audio/2026-12-18_10-03-40.wav]]"\n---\n\n# Point projet\n\ntexte v1\n',
+                    encoding="utf-8")
+    review.raw_path(note).write_text("brut v1", encoding="utf-8")
+    (s.notes_path / "Point-projet.ancien.md").write_text("v0", encoding="utf-8")
+
+    items = {i["audio"]: i for i in recordings.listing(s)}
+    it = items[str(wav.resolve())]
+    assert (it["name"], it["started_at"], it["duration"], it["note"]) == \
+        ("Point projet", "2026-12-18T10:03", 3, str(note))
+    assert items[str((s.audio_path / "orphelin.flac").resolve())]["note"] is None
+    assert recordings.note_meta(note) == ("Point projet", dt.datetime(2026, 12, 18, 10, 3))
+
+    pipeline.replace_note(note)
+    assert not note.exists() and not review.raw_path(note).exists()
+    assert (s.notes_path / "Point-projet.ancien.md").read_text(encoding="utf-8").endswith("texte v1\n")
+    assert (s.notes_path / "Point-projet.ancien.brut.md").read_text(encoding="utf-8") == "brut v1"
+    # Les copies ne sont pas prises pour des notes d'enregistrement.
+    note.write_text("v2", encoding="utf-8")
+    pipeline.replace_note(note)
+    assert not (s.notes_path / "Point-projet.ancien.brut.md").exists()

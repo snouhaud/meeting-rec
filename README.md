@@ -72,6 +72,8 @@ meeting-rec start "Point projet X"   # enregistre…
 meeting-rec stop
 
 meeting-rec process reunion.wav "Point projet X"   # transcrit un fichier existant
+meeting-rec list                                    # derniers enregistrements et leurs notes
+meeting-rec retranscribe enregistrement.wav         # refait la transcription (nouveaux réglages)
 meeting-rec review note.md                          # relit une note avec le LLM local
 meeting-rec status                                  # repos, enregistrement, transcription
 ```
@@ -80,7 +82,11 @@ Fichier stéréo : micro à gauche, participants à droite (comme Audio Hijack, 
 `meeting-rec` lui-même). Fichier mono : tout le monde est séparé en Participant 1, 2…
 Formats WAV, FLAC, OGG, MP3 ; les autres (m4a, mp4…) si ffmpeg est installé.
 
-Options de `start`, `process`, `setup` : `--language fr|en|es|de|auto`,
+`retranscribe` remplace la note de l'enregistrement au même endroit (les liens Obsidian
+restent valides) et garde la version précédente dans `<note>.ancien.md`. Comme `start`,
+il publie son avancement dans `state.json` ; `--notify` prévient à la fin.
+
+Options de `start`, `process`, `retranscribe`, `setup` : `--language fr|en|es|de|auto`,
 `--model cohere|canary`, `--speakers 3` (nombre de participants s'il est connu),
 `--no-diarize`, `--review` / `--no-review`.
 
@@ -126,8 +132,12 @@ Par défaut, les notes vont dans `~/Documents/meeting-rec/meetings/` et l'audio 
 `meeting-rec status --json` et le fichier `state.json` (dossier d'état, voir
 `meeting-rec config`) décrivent l'activité : `state` (`idle`, `recording`,
 `transcribing`, `error`), `name`, `started_at`, `stage`, `progress` (0 à 100),
-`last_note`, `error`, `warnings`, `models_missing`. `meeting-rec stop` fonctionne depuis
-n'importe quel processus.
+`last_note`, `error`, `warnings`, `models_missing`, `version`. `meeting-rec stop`
+fonctionne depuis n'importe quel processus.
+
+`meeting-rec list --json` donne les derniers enregistrements, du plus récent au plus
+ancien : `audio` (chemin absolu), `name`, `started_at`, `duration` (secondes, ou `null`),
+`note` (chemin, ou `null`). `meeting-rec retranscribe <audio>` les retraite.
 
 ## Limites
 
