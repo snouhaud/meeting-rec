@@ -87,3 +87,34 @@ def test_formats():
     assert fmt_dur(42) == "42 s"
     assert fmt_dur(125) == "2 min 05 s"
     assert fmt_dur(3700) == "1 h 01 min"
+
+
+def test_split_on_turns_keeps_short_interjections():
+    # « Oui. » de 0,8 s au milieu d'un long passage : pas de découpe, il est laissé à la voix qui l'entoure.
+    turns = [(0.0, 10.0, 0), (10.2, 11.0, 1), (11.0, 20.0, 0)]
+    assert transcribe.split_on_turns(0.0, 20.0, turns) == [(0.0, 20.0)]
+    # Une vraie réponse de 6 s est coupée, au milieu du silence entre les deux voix.
+    turns = [(0.0, 10.0, 0), (10.4, 16.0, 1)]
+    assert transcribe.split_on_turns(0.0, 16.0, turns) == [(0.0, 10.2), (10.2, 16.0)]
+    # Un débris d'une autre voix au bord du passage rejoint son voisin.
+    assert transcribe.split_on_turns(0.0, 8.0, [(0.0, 0.7, 3), (0.7, 8.0, 0)]) == [(0.0, 8.0)]
+
+
+def test_merge_voices_and_renumber():
+    import numpy as np
+    a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    near_a = np.array([0.95, 0.31]) / np.linalg.norm([0.95, 0.31])
+    prints = {5: a, 7: near_a, 2: b, 9: near_a}
+    turns = [(0, 30, 5), (30, 50, 2), (50, 80, 7), (80, 82, 9)]  # 9 : 2 s seulement
+    merged = transcribe.merge_voices(turns, prints, threshold=0.5)
+    assert merged[0][2] == merged[2][2] == merged[3][2] != merged[1][2]
+    assert transcribe.renumber(merged) == [(0, 30, 0), (30, 50, 1), (50, 80, 0), (80, 82, 0)]
+    # Seuil au-dessus de la ressemblance : les voix restent séparées.
+    kept = transcribe.merge_voices(turns, prints, threshold=0.99)
+    assert len({t[2] for t in kept}) == 3
+
+
+def test_join_turns_drops_period_at_vad_cut():
+    out = transcribe.join_turns([seg(0, 3, "A", "On a ouvert le MCP pour."), seg(3.2, 6, "A", "rendre accessible."),
+                                 seg(6.5, 8, "A", "Voilà."), seg(8.2, 9, "A", "Euh...")])
+    assert out[0]["text"] == "On a ouvert le MCP pour rendre accessible. Voilà. Euh..."

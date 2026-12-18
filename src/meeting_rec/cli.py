@@ -1,4 +1,4 @@
-"""Ligne de commande : meeting-rec start | stop | process | status | setup | doctor | config."""
+"""Ligne de commande : meeting-rec start | stop | process | review | status | setup | doctor | config."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ def _overrides(a: argparse.Namespace) -> dict:
         "language": getattr(a, "language", None),
         "speakers": getattr(a, "speakers", None),
         "diarize": "0" if getattr(a, "no_diarize", False) else None,
+        "model": getattr(a, "model", None),
+        "review": "1" if getattr(a, "review", False) else ("0" if getattr(a, "no_review", False) else None),
     }
 
 
@@ -123,6 +125,14 @@ def cmd_process(a: argparse.Namespace) -> int:
     return 0 if pipeline.run_file(f, a.name, s) else 1
 
 
+def cmd_review(a: argparse.Namespace) -> int:
+    f = Path(a.note).expanduser()
+    if not f.exists():
+        sys.exit(f"Note introuvable : {f}")
+    s = config.load({"review_url": a.url})
+    return 0 if pipeline.relire(f, s) else 1
+
+
 # ---------------------------------------------------------------- status / setup / doctor / config
 
 
@@ -165,7 +175,15 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     ok = True
     say(f"meeting-rec {__version__} — {sys.platform}, Python {sys.version.split()[0]}")
     say(f"Réglages : {CONFIG_DIR / 'config.toml'}")
-    say(f"Notes : {s.notes_path}   Langue : {s.language}   Séparation : {'oui' if s.diarize else 'non'}")
+    say(f"Notes : {s.notes_path}   Langue : {s.language}   Modèle : {models.asr(s)}   "
+        f"Séparation : {'oui' if s.diarize else 'non'}")
+    if s.review:
+        from meeting_rec import review
+        try:
+            review.check(s.review_url)
+            say(f"✓ Relecture : LLM joignable sur {s.review_url}")
+        except review.Unavailable as e:
+            say(f"⚠️  Relecture : {e} (la note sera écrite sans relecture)")
     missing = models.missing(s)
     if missing:
         ok = False
@@ -196,12 +214,17 @@ def cmd_config(a: argparse.Namespace) -> int:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         f.write_text(config.CONFIG_TEMPLATE, encoding="utf-8")
         say(f"Créé : {f}")
+    gloss = config.glossary_file()
+    if not gloss.exists():
+        gloss.write_text("# Glossaire pour la relecture par le LLM (review = 1) : un terme par ligne, "
+                         "écrit correctement.\n# Noms de produits, de clients, sigles, mots anglais "
+                         "du métier… Exemples :\n# Kubernetes\n# on-prem\n", encoding="utf-8")
     corr = config.corrections_file()
     if not corr.exists():
         corr.write_text("# Corrections appliquées aux transcriptions : « mal reconnu => correct », "
                         "une par ligne (majuscules ignorées)\n", encoding="utf-8")
     s = config.load()
-    print(f"config       {f}\ncorrections  {corr}\nmodèles      {models.MODELS_DIR}\n"
+    print(f"config       {f}\ncorrections  {corr}\nglossaire    {gloss}\nmodèles      {models.MODELS_DIR}\n"
           f"état         {STATE_DIR}\ndonnées      {DATA_DIR}\nnotes        {s.notes_path}\naudio        {s.audio_path}")
     return 0
 
@@ -221,6 +244,9 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--language", "-l", choices=config.LANGS, help="langue imposée, ou auto")
         sp.add_argument("--speakers", "-n", type=int, help="nombre de participants s'il est connu")
         sp.add_argument("--no-diarize", action="store_true", help="ne pas séparer les participants")
+        sp.add_argument("--model", "-m", choices=config.MODELS, help="modèle pour une langue imposée")
+        sp.add_argument("--review", action="store_true", help="relire avec le LLM local (voir review_url)")
+        sp.add_argument("--no-review", action="store_true", help="ne pas relire avec le LLM local")
 
     sp = sub.add_parser("start", help="enregistrer ; Ctrl+C ou « meeting-rec stop » pour arrêter et transcrire")
     sp.add_argument("name", nargs="*", help="nom de la réunion")
@@ -238,6 +264,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name", nargs="?", help="nom de la réunion (défaut : nom du fichier)")
     tuning(sp)
     sp.set_defaults(func=cmd_process)
+
+    sp = sub.add_parser("review", help="relire une note avec le LLM local (corrige le jargon)")
+    sp.add_argument("note")
+    sp.add_argument("--url", help="API compatible OpenAI (défaut : review_url des réglages)")
+    sp.set_defaults(func=cmd_review)
 
     sp = sub.add_parser("status", help="état : repos, enregistrement, transcription")
     sp.add_argument("--json", action="store_true")

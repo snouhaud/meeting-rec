@@ -11,14 +11,18 @@ compte rendu.
 ```
 
 - **Rien ne sort de ta machine** : pas de service en ligne, pas de compte. Seuls les
-  modèles (≈ 200 Mo) sont téléchargés une fois depuis les publications de
+  modèles (≈ 1,9 Go) sont téléchargés une fois depuis les publications de
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
-- **Rapide sur un simple processeur** : environ 10 min de traitement pour 1 h de réunion
-  sur un MacBook Air M1 (estimation d'après des tests de 1 à 2 min).
-- **Français imposé** par défaut (modèle NVIDIA Canary 180M flash) : pas de passage
-  intempestif à l'anglais. Aussi `en`, `es`, `de`, ou `auto` (Parakeet v3, plus rapide).
-- **Participants séparés** (Participant 1, 2…) sur le son de l'ordinateur ; ce que dit
-  ton micro est noté « Moi ». Les empreintes vocales restent en mémoire, jamais enregistrées.
+- **Sur un simple processeur** : environ 15 min de traitement pour 1 h de réunion sur un
+  MacBook Pro M1 Max (8 cœurs), dont la moitié pour séparer les participants.
+- **Français imposé** par défaut (modèle Cohere Transcribe, ponctuation comprise) : pas de
+  passage intempestif à l'anglais. Aussi `en`, `es`, `de`, ou `auto` (Parakeet v3, plus
+  rapide). `model = "canary"` pour un modèle bien plus léger (≈ 150 Mo) mais moins précis.
+- **Participants séparés** (Participant 1, 2…, dans l'ordre où ils prennent la parole) sur
+  le son de l'ordinateur ; ce que dit ton micro est noté « Moi ». Les empreintes vocales
+  restent en mémoire, jamais enregistrées.
+- **Jargon corrigé** (facultatif) par un LLM qui tourne sur ta machine (llama.cpp,
+  Ollama…), à l'aide d'un glossaire : « clique sens » devient « Qlik Sense ».
 - **Écho retiré** : ce que ton micro capte des haut-parleurs n'est pas répété sous « Moi ».
 - Fonctionne avec n'importe quel outil de visio (Teams, Meet, Zoom…), dans le navigateur
   ou en application.
@@ -36,7 +40,7 @@ Puis, sur tous les systèmes :
 
 ```bash
 uv tool install git+https://github.com/snouhaud/meeting-rec
-meeting-rec setup      # télécharge les modèles (≈ 200 Mo, une seule fois)
+meeting-rec setup      # télécharge les modèles (≈ 1,9 Go, une seule fois)
 meeting-rec doctor     # vérifie micro, son de l'ordinateur et modèles
 ```
 
@@ -68,6 +72,7 @@ meeting-rec start "Point projet X"   # enregistre…
 meeting-rec stop
 
 meeting-rec process reunion.wav "Point projet X"   # transcrit un fichier existant
+meeting-rec review note.md                          # relit une note avec le LLM local
 meeting-rec status                                  # repos, enregistrement, transcription
 ```
 
@@ -76,8 +81,8 @@ Fichier stéréo : micro à gauche, participants à droite (comme Audio Hijack, 
 Formats WAV, FLAC, OGG, MP3 ; les autres (m4a, mp4…) si ffmpeg est installé.
 
 Options de `start`, `process`, `setup` : `--language fr|en|es|de|auto`,
-`--speakers 3` (nombre de participants s'il est connu : meilleure séparation),
-`--no-diarize`.
+`--model cohere|canary`, `--speakers 3` (nombre de participants s'il est connu),
+`--no-diarize`, `--review` / `--no-review`.
 
 ## Réglages
 
@@ -88,6 +93,22 @@ Options de `start`, `process`, `setup` : `--language fr|en|es|de|auto`,
   (ex. `MEETING_REC_LANGUAGE=en`).
 - `corrections.txt` : corrections appliquées aux transcriptions, une par ligne,
   `mal reconnu => correct` (utile pour les noms de clients, de produits, le jargon).
+- `glossaire.txt` : termes écrits correctement (produits, clients, sigles, mots anglais du
+  métier), un par ligne, pour la relecture.
+
+Trop ou trop peu de participants ? `diarize_threshold` (0,5 par défaut) : plus haut, plus
+de voix distinctes ; plus bas, davantage de voix réunies. Ou `--speakers N` si le nombre
+est connu.
+
+### Relecture par un LLM local
+
+Avec `review = 1` (ou `--review`), la note est relue par un LLM local qui corrige
+seulement les mots mal reconnus, à l'aide de `glossaire.txt`. Il faut un serveur
+compatible OpenAI, par défaut `review_url = "http://127.0.0.1:8080/v1"` (llama.cpp
+`llama-server` ; Ollama : `http://127.0.0.1:11434/v1`). Un tour trop réécrit est ignoré,
+et la transcription d'origine reste à côté dans `<note>.brut.md`, liée depuis la note. Si
+le serveur ne répond pas, la note est écrite sans relecture : `meeting-rec review
+<note.md>` la relira plus tard.
 
 Par défaut, les notes vont dans `~/Documents/meeting-rec/meetings/` et l'audio dans
 `~/Documents/meeting-rec/attachments/audio/`. Pour écrire dans un coffre Obsidian :
@@ -110,11 +131,14 @@ n'importe quel processus.
 
 ## Limites
 
-- Les noms propres sont approximatifs (d'où `corrections.txt`).
+- Les noms propres sont approximatifs (d'où `glossaire.txt` et `corrections.txt`).
+- Les courtes interventions (« oui », « d'accord ») au milieu de la parole d'un autre
+  lui sont attribuées : les découper ferait inventer du texte au modèle.
 - Un mot court peut être inventé sur un bruit (« Merci. »).
 - Plusieurs personnes dans la même pièce que toi sont toutes notées « Moi ».
 
 ## Licence
 
-MIT. Modèles : voir leurs licences respectives (NVIDIA Canary et Parakeet : CC-BY-4.0 ;
-pyannote segmentation : MIT ; TitaNet : CC-BY-4.0 ; Silero VAD : MIT).
+MIT. Modèles : voir leurs licences respectives (Cohere Transcribe : Apache-2.0 ; NVIDIA
+Canary et Parakeet : CC-BY-4.0 ; pyannote segmentation : MIT ; TitaNet : CC-BY-4.0 ;
+WeSpeaker ResNet34 : CC-BY-4.0 ; Silero VAD : MIT).
