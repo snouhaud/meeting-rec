@@ -1,6 +1,6 @@
 [project]
 name = "meeting-rec"
-version = "0.2.0"
+version = "0.3.0"
 description = "Enregistre une réunion (micro + son de l'ordinateur) et la transcrit en local, intervenants séparés, en note Markdown."
 readme = "README.md"
 license = "MIT"

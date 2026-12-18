@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-18
+
+- `meeting-rec retranscribe <audio>` : refait la transcription d'un enregistrement du
+  coffre avec les réglages actuels. La note est remplacée au même endroit, l'ancienne
+  version gardée dans `<note>.ancien.md` (et sa transcription brute dans
+  `<note>.ancien.brut.md`). Avancement dans `state.json`, `--notify` à la fin.
+- `meeting-rec list [--json]` : derniers enregistrements du coffre, avec leur nom, leur
+  date, leur durée et leur note (pour le plugin Omarchy).
+
 ## 0.2.0 — 2026-12-18
 
 Transcription nettement meilleure sur une vraie réunion d'une heure, avec une demi-douzaine
