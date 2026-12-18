@@ -23,17 +23,22 @@ MODELS_DIR = Path(os.environ.get("MEETING_REC_MODELS_DIR") or DATA_DIR / "models
 SESSIONS_DIR = STATE_DIR / "sessions"
 
 LANGS = ("fr", "en", "es", "de", "auto")
+MODELS = ("cohere", "canary")
 DEFAULTS: dict[str, str] = {
     "vault": str(Path.home() / "Documents" / APP),
     "notes_dir": "meetings",
     "audio_dir": "attachments/audio",
     "language": "fr",
+    "model": "cohere",
     "diarize": "1",
     "speakers": "0",
+    "diarize_threshold": "0.5",
     "me": "Moi",
     "others": "Participants",
-    "threads": str(min(4, os.cpu_count() or 4)),
+    "threads": str(min(8, os.cpu_count() or 4)),
     "keep_audio": "1",
+    "review": "0",
+    "review_url": "http://127.0.0.1:8080/v1",
 }
 # Anciens noms de variables (script d'origine) → clés actuelles.
 ALIASES = {"lang": "language"}
@@ -52,20 +57,33 @@ CONFIG_TEMPLATE = """\
 # détection automatique, mais mélange parfois les langues).
 # language = "fr"
 
+# Modèle pour une langue imposée : cohere (Cohere Transcribe, le plus juste, ≈ 1,7 Go,
+# ≈ 7 min de calcul par heure de parole sur 8 cœurs) ou canary (≈ 150 Mo, plus rapide,
+# nettement moins précis).
+# model = "cohere"
+
 # Séparer les participants (Participant 1, 2…) : 1 ou 0. Nombre de participants s'il est
 # connu (0 = détecté).
 # diarize = 1
 # speakers = 0
+# Ressemblance (0 à 1) à partir de laquelle deux voix sont considérées comme la même
+# personne : plus haut = plus de participants distincts.
+# diarize_threshold = 0.5
 
 # Noms affichés pour le micro et pour le son de l'ordinateur.
 # me = "Moi"
 # others = "Participants"
 
 # Cœurs utilisés pour la transcription.
-# threads = 4
+# threads = 8
 
 # Conserver l'audio stéréo à côté de la note : 1 ou 0.
 # keep_audio = 1
+
+# Relecture par un LLM local (API compatible OpenAI, llama.cpp par exemple) : corrige le
+# jargon à l'aide de glossaire.txt. La transcription brute reste dans <note>.brut.md.
+# review = 0
+# review_url = "http://127.0.0.1:8080/v1"
 """
 
 
@@ -79,12 +97,16 @@ class Settings:
     notes_dir: str
     audio_dir: str
     language: str
+    model: str
     diarize: bool
     speakers: int
+    diarize_threshold: float
     me: str
     others: str
     threads: int
     keep_audio: bool
+    review: bool = False
+    review_url: str = DEFAULTS["review_url"]
 
     @property
     def notes_path(self) -> Path:
@@ -137,9 +159,13 @@ def load(overrides: dict[str, str | None] | None = None) -> Settings:
     language = raw["language"].strip().lower()
     if language not in LANGS:
         sys.exit(f"Langue « {language} » inconnue : possibles {', '.join(LANGS)}.")
+    model = raw["model"].strip().lower()
+    if model not in MODELS:
+        sys.exit(f"Modèle « {model} » inconnu : possibles {', '.join(MODELS)}.")
     try:
         speakers = max(0, int(raw["speakers"] or 0))
         threads = max(1, int(raw["threads"]))
+        diarize_threshold = min(1.0, max(0.0, float(raw["diarize_threshold"])))
     except ValueError as e:
         sys.exit(f"Réglage invalide : {e}")
     return Settings(
@@ -147,14 +173,22 @@ def load(overrides: dict[str, str | None] | None = None) -> Settings:
         notes_dir=raw["notes_dir"],
         audio_dir=raw["audio_dir"],
         language=language,
+        model=model,
         diarize=_bool(raw["diarize"]),
         speakers=speakers,
+        diarize_threshold=diarize_threshold,
         me=raw["me"],
         others=raw["others"],
         threads=threads,
         keep_audio=_bool(raw["keep_audio"]),
+        review=_bool(raw["review"]),
+        review_url=raw["review_url"].strip().rstrip("/"),
     )
 
 
 def corrections_file() -> Path:
     return CONFIG_DIR / "corrections.txt"
+
+
+def glossary_file() -> Path:
+    return CONFIG_DIR / "glossaire.txt"

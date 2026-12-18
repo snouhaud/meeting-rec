@@ -15,6 +15,7 @@ from meeting_rec import config, models, pipeline
 def test_transcribe_sample(tmp_path, monkeypatch):
     monkeypatch.setenv("MEETING_REC_VAULT", str(tmp_path / "coffre"))
     monkeypatch.setenv("MEETING_REC_LANGUAGE", "en")
+    monkeypatch.setenv("MEETING_REC_MODEL", "canary")  # léger pour la CI (Cohere ≈ 1,7 Go)
     s = config.load()
     models.ensure(s)
     sample = models.path(models.CANARY) / "test_wavs" / "en.wav"

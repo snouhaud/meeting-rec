@@ -13,23 +13,34 @@ RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 VAD = "silero_vad.onnx"
 PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 CANARY = "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8"
+COHERE = "sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01"
 SEGMENTATION = "sherpa-onnx-pyannote-segmentation-3-0"
 EMBEDDING = "nemo_en_titanet_small.onnx"
+# Empreinte de fusion des voix (une par participant) : sépare mieux les voix que titanet.
+VOICE = "wespeaker_en_voxceleb_resnet34_LM.onnx"
 
 # nom → (tag de la release, archive .tar.bz2 ?)
 CATALOG = {
     VAD: ("asr-models", False),
     PARAKEET: ("asr-models", True),
     CANARY: ("asr-models", True),
+    COHERE: ("asr-models", True),
     SEGMENTATION: ("speaker-segmentation-models", True),
     EMBEDDING: ("speaker-recongition-models", False),
+    VOICE: ("speaker-recongition-models", False),
 }
 
 
+def asr(s: Settings) -> str:
+    if s.language == "auto":
+        return PARAKEET
+    return COHERE if s.model == "cohere" else CANARY
+
+
 def needed(s: Settings) -> list[str]:
-    names = [VAD, PARAKEET if s.language == "auto" else CANARY]
+    names = [VAD, asr(s)]
     if s.diarize:
-        names += [SEGMENTATION, EMBEDDING]
+        names += [SEGMENTATION, EMBEDDING, VOICE]
     return names
 
 

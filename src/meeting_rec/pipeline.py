@@ -9,9 +9,9 @@ from pathlib import Path
 
 import numpy as np
 
-from meeting_rec import audio_io, models, note, state, transcribe
+from meeting_rec import audio_io, models, note, review, state, transcribe
 from meeting_rec.audio_io import SR
-from meeting_rec.config import Settings, corrections_file
+from meeting_rec.config import Settings, corrections_file, glossary_file
 from meeting_rec.log import fmt_dur, say
 
 
@@ -58,6 +58,7 @@ def run(mic: np.ndarray | None, system: np.ndarray, name: str, started: dt.datet
 
     turns = None
     split = 25 if mic is not None else 30
+    end = 90 if s.review else 95
     if s.diarize:
         say("Séparation des intervenants…")
         cb = rep.stage("diarize", 0, split)
@@ -66,10 +67,10 @@ def run(mic: np.ndarray | None, system: np.ndarray, name: str, started: dt.datet
         say(f"  {len({t[2] for t in turns})} intervenant(s) détecté(s).")
     if mic is not None:
         mine = transcribe.transcribe(mic, recognizer, s.me, progress=rep.stage("me", split, 55))
-        theirs = transcribe.transcribe(system, recognizer, s.others, turns, rep.stage("others", 55, 95))
+        theirs = transcribe.transcribe(system, recognizer, s.others, turns, rep.stage("others", 55, end))
         segs = transcribe.drop_echo(mine, theirs) + theirs
     else:
-        segs = transcribe.transcribe(system, recognizer, s.others, turns, rep.stage("others", split, 95))
+        segs = transcribe.transcribe(system, recognizer, s.others, turns, rep.stage("others", split, end))
     say(f"Transcrit en {fmt_dur(time.time() - t0)}.")
     if not segs:
         say("Aucune parole détectée : vérifier le micro, le volume, et la sortie audio de l'application "
@@ -101,8 +102,21 @@ def run(mic: np.ndarray | None, system: np.ndarray, name: str, started: dt.datet
     s.notes_path.mkdir(parents=True, exist_ok=True)
     out = _unique(s.notes_path / f"{slug}.md")
     out.write_text(note.render(name, started, duration, engine, turns_out, audio_link), encoding="utf-8")
+    if s.review:
+        relire(out, s, rep.stage("review", end, 99))
     say(f"✓ Note : {out}")
     return out
+
+
+def relire(out: Path, s: Settings, progress=None) -> bool:
+    """Relecture par le LLM local ; sans serveur, la note reste telle quelle."""
+    say(f"Relecture par le LLM ({s.review_url})…")
+    try:
+        review.review_note(out, s.review_url, review.load_glossary(glossary_file()), progress)
+        return True
+    except review.Unavailable as e:
+        say(f"⚠️  Relecture sautée : {e}. Plus tard : meeting-rec review « {out} »")
+        return False
 
 
 def run_file(path: Path, name: str | None, s: Settings, track: bool = False) -> Path | None:
